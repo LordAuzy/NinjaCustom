@@ -151,6 +151,7 @@ namespace NinjaTrader.NinjaScript.Indicators
             }
         }
 
+        private int CurrentSessionStartBar = -1;
         private ProfileSnapshot SessionSnapshot = new ProfileSnapshot();
         private ProfileSnapshot PriorSessionSnapshot = null;
         private SessionIterator rthSessionIterator = null;
@@ -205,35 +206,6 @@ namespace NinjaTrader.NinjaScript.Indicators
                 BarsRequiredToPlot = 1;
 
                 RTHTradingHoursName = "CME US Index Futures RTH";
-
-                // Stable prior-session levels.
-                AddPlot(
-                    new Stroke(Brushes.LimeGreen, 1),
-                    PlotStyle.Line,
-                    "PriorVAHPlot");
-
-                AddPlot(
-                    new Stroke(Brushes.LimeGreen, 1),
-                    PlotStyle.Line,
-                    "PriorPOCPlot");
-
-                AddPlot(
-                    new Stroke(Brushes.LimeGreen, 1),
-                    PlotStyle.Line,
-                    "PriorVALPlot");
-
-
-                // Full prior-session RTH range.
-
-                AddPlot(
-                    new Stroke(Brushes.LimeGreen, 2),
-                    PlotStyle.Dot,
-                    "PriorProfileHighPlot");
-
-                AddPlot(
-                    new Stroke(Brushes.LimeGreen, 2),
-                    PlotStyle.Dot,
-                    "PriorProfileLowPlot");
             }
             else if (State == State.DataLoaded)
             {
@@ -250,6 +222,11 @@ namespace NinjaTrader.NinjaScript.Indicators
         {
             if (CurrentBar < 0 || BarsInProgress != 0)
                 return;
+
+            if (Bars.IsFirstBarOfSession)
+            {   // used for drawing
+                CurrentSessionStartBar = CurrentBar;
+            }
 
             bool inRTH = IsInRTHSession(Time[0]);
             if (!haveActiveSession)
@@ -279,7 +256,7 @@ namespace NinjaTrader.NinjaScript.Indicators
                 }
             }
 
-            PublishPlots(inRTH);
+            PublishPlots(inRTH, CurrentBar);
         }
 
         // ============================================================
@@ -353,79 +330,97 @@ namespace NinjaTrader.NinjaScript.Indicators
         // ============================================================
         // Plot publishing
         // ============================================================
-        private void PublishPlots(bool inRTH)
+        private void PublishPlots(bool inRTH, int currentBar)
         {
             if (PriorSessionSnapshot == null || !PriorSessionSnapshot.Completed || !inRTH)
             {
-                ClearPlots();
-                RemovePriorValueLabels();
                 return;
             }
 
-            PriorVAHPlot[0] = PriorSessionSnapshot.VAH;
-            PriorPOCPlot[0] = PriorSessionSnapshot.POC;
-            PriorVALPlot[0] = PriorSessionSnapshot.VAL;
-            PriorProfileHighPlot[0] = PriorSessionSnapshot.High;
-            PriorProfileLowPlot[0] = PriorSessionSnapshot.Low;
+            DrawPriorValueLines(currentBar);
             DrawPriorValueLabels();
         }
 
-        private void DrawPriorValueLabels()
+        private void DrawPriorValueLines(int currentBar)
         {
-            if (PriorSessionSnapshot == null || !PriorSessionSnapshot.Completed)
+            if (CurrentSessionStartBar < 0)
             {
-                RemovePriorValueLabels();
+                return;
             }
 
-            DrawPriorLabel( "PriorVAHLabel",
+            int barsAgoStart = currentBar - CurrentSessionStartBar;
+            int barsAgoLineEnd = 0;
+
+            // 1. PRIOR HIGH & LOW (Thick Dotted Borders)
+            Draw.Line(this, 
+                    "IsolatedHigh_" + CurrentSessionStartBar, false, barsAgoStart,
+                    PriorSessionSnapshot.High, barsAgoLineEnd, PriorSessionSnapshot.High,
+                    Brushes.DimGray, DashStyleHelper.Dot, 3);
+
+            Draw.Line(this, 
+                    "IsolatedLow_" + CurrentSessionStartBar, false, barsAgoStart,
+                    PriorSessionSnapshot.Low, barsAgoLineEnd, PriorSessionSnapshot.Low,
+                    Brushes.DimGray, DashStyleHelper.Dot, 3);
+
+            // 2. PRIOR VALUE AREA HIGH & LOW (Muted Solid/Dash Lines)
+            Draw.Line(this, 
+                    "IsolatedVah_" + CurrentSessionStartBar, false, barsAgoStart,
+                    PriorSessionSnapshot.VAH, barsAgoLineEnd, PriorSessionSnapshot.VAH,
+                    Brushes.DarkGoldenrod, DashStyleHelper.Dash, 2);
+
+            Draw.Line(this, 
+                    "IsolatedVal_" + CurrentSessionStartBar, false, barsAgoStart,
+                    PriorSessionSnapshot.VAL, barsAgoLineEnd, PriorSessionSnapshot.VAL,
+                    Brushes.DarkGoldenrod, DashStyleHelper.Dash, 2);
+
+            // 3. PRIOR POINT OF CONTROL (Solid, Bold Level)
+            Draw.Line(this, 
+                    "IsolatedPoc_" + CurrentSessionStartBar, false, barsAgoStart,
+                    PriorSessionSnapshot.POC, barsAgoLineEnd, PriorSessionSnapshot.POC,
+                    Brushes.OrangeRed, DashStyleHelper.Solid, 2);
+        }
+        private void DrawPriorValueLabels()
+        {
+            if (CurrentSessionStartBar < 0)
+            {
+                return;
+            }
+
+            DrawPriorLabel( "PriorVAHLabel" + CurrentSessionStartBar,
                 $"Prior VAH {PriorSessionSnapshot.VAH:F2}", 
-                PriorSessionSnapshot.VAH);
+                PriorSessionSnapshot.VAH, Brushes.DarkGoldenrod);
 
-            DrawPriorLabel( "PriorPOCLabel",
+            DrawPriorLabel( "PriorPOCLabel" + CurrentSessionStartBar,
                 $"Prior POC {PriorSessionSnapshot.POC:F2}", 
-                PriorSessionSnapshot.POC);
+                PriorSessionSnapshot.POC, Brushes.OrangeRed);
 
-            DrawPriorLabel( "PriorVALLabel",
+            DrawPriorLabel( "PriorVALLabel" + CurrentSessionStartBar,
                 $"Prior VAL {PriorSessionSnapshot.VAL:F2}", 
-                PriorSessionSnapshot.VAL);
+                PriorSessionSnapshot.VAL, Brushes.DarkGoldenrod);
 
-            DrawPriorLabel( "PriorProfileHighLabel",
+            DrawPriorLabel( "PriorProfileHighLabel" + CurrentSessionStartBar,
                 $"Prior High {PriorSessionSnapshot.High:F2}", 
-                PriorSessionSnapshot.High);
+                PriorSessionSnapshot.High, Brushes.DimGray);
 
-            DrawPriorLabel( "PriorProfileLowLabel", 
+            DrawPriorLabel( "PriorProfileLowLabel" + CurrentSessionStartBar, 
                             $"Prior Low {PriorSessionSnapshot.Low:F2}", 
-                            PriorSessionSnapshot.Low);
+                            PriorSessionSnapshot.Low, Brushes.DimGray);
         }
 
         private void DrawPriorLabel(
             string tag, 
             string text,
-            double yValue)
+            double yValue,
+            Brush textBrush)
         {
+            int barsAgoEnd = 1;
+            int yPixelOffset = 15;
+
             Draw.Text(this, tag, false,
-                text, 0,
-                yValue, 0,
-                Brushes.LimeGreen, labelFont, TextAlignment.Left,
+                text, barsAgoEnd,
+                yValue, yPixelOffset,
+                textBrush, labelFont, TextAlignment.Right,
                 Brushes.Transparent, Brushes.Transparent, 0);
-        }
-
-        private void ClearPlots()
-        {
-            PriorVAHPlot[0] = double.NaN;
-            PriorPOCPlot[0] = double.NaN;
-            PriorVALPlot[0] = double.NaN;
-            PriorProfileHighPlot[0] = double.NaN;
-            PriorProfileLowPlot[0] = double.NaN;
-        }
-
-        private void RemovePriorValueLabels()
-        {
-            RemoveDrawObject("PriorVAHLabel");
-            RemoveDrawObject("PriorPOCLabel");
-            RemoveDrawObject("PriorVALLabel");
-            RemoveDrawObject("PriorProfileHighLabel");
-            RemoveDrawObject("PriorProfileLowLabel");
         }
 
         // ============================================================

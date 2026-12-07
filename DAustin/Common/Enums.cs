@@ -218,4 +218,14 @@ namespace NinjaTrader.Custom.DAustin.Common
         Long,
         Short
     }
+
+    public enum ValueReversionState
+    {
+        WaitingForTest,
+        LongExcursion,
+        ShortExcursion,
+        LongEntryPending,
+        ShortEntryPending,
+        DoneForSession
+    }
 }
